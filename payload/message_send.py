@@ -92,6 +92,16 @@ except Exception:
     MODULE_LOG_DIR = Path(os.getenv("OPS_ENDPOINT_MODULE_LOG_DIR", "/var/log/openpagingserver/endpointmodules"))
     connect_endpoint_ipc = None
 
+try:
+    from tts import is_tts_token, decode_tts_token, synthesize_tts_to_file
+except Exception:
+    def is_tts_token(token):
+        return False
+    def decode_tts_token(token):
+        return None
+    def synthesize_tts_to_file(payload, output_path=None):
+        return None
+
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR.parent.parent / ".env"
 load_dotenv(ENV_PATH)
@@ -828,6 +838,22 @@ def merge_audio_files_to_wav_bytes(audio_files_str):
             pcm = silence_pcm_bytes(token[9:-1])
             if pcm:
                 pcm_chunks.append(pcm)
+            continue
+        if is_tts_token(token):
+            payload = decode_tts_token(token)
+            if payload:
+                try:
+                    temp_file_path = synthesize_tts_to_file(payload)
+                    if temp_file_path and os.path.exists(temp_file_path):
+                        pcm = ffmpeg_pcm_bytes(temp_file_path)
+                        if pcm:
+                            pcm_chunks.append(pcm)
+                        try:
+                            os.unlink(temp_file_path)
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    debug_log(f"tts_synthesis_failed token={token!r} error={exc}")
             continue
         file_path = resolve_audio_file(token)
         if file_path is None:
